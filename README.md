@@ -43,6 +43,7 @@
 - [Data: PostgreSQL + Redis cache](#-data-postgresql--redis-cache)
 - [Monitoring: Prometheus + Grafana](#-monitoring-prometheus--grafana)
 - [The 50 microservices](#-the-50-microservices)
+- [Run locally with Docker Compose](#-run-locally-with-docker-compose)
 - [Deploy to AWS EKS](#-deploy-to-aws-eks)
 - [The Helm chart](#-the-helm-chart)
 - [CI/CD with GitHub Actions](#-cicd-with-github-actions)
@@ -66,6 +67,7 @@ Behind that UI are **50 microservices in four languages**, split into six domain
 | **Dependencies** | Zero third-party packages. Every service uses only its language's standard library, even the PostgreSQL and Redis clients |
 | **Images** | One Dockerfile per service · distroless / alpine · non-root · multi-arch (amd64 + arm64) |
 | **Deployment** | One Helm chart on AWS EKS Auto Mode, reached through an Application Load Balancer |
+| **Local runs** | One `docker-compose.yml` — all 50 services, PostgreSQL and Redis on your machine |
 | **CI** | Test all 50 → validate Helm → build only what changed → Trivy scan → push to GHCR |
 | **CD** | Helm to EKS with OIDC (no AWS keys stored), atomic rollback, post-deploy smoke test |
 | **Monitoring** | Prometheus scrapes all 50 services, PostgreSQL and Redis; four ready-made Grafana dashboards and 11 alert rules |
@@ -175,6 +177,42 @@ During the Black Friday test, keep **Kubernetes & autoscaling** open: requests c
 | **Platform** (12) | `api-gateway` · `config` · `rate-limiter` · `audit-log` · `analytics` · `search-indexer` · `email` · `sms` · `scheduler` · `feedback` · `admin` · `frontend` |
 
 [`services.json`](services.json) is the single source of truth: name, language, domain and local port for all 50.
+
+---
+
+## 🐳 Run locally with Docker Compose
+
+No AWS account, no Kubernetes — [`docker-compose.yml`](docker-compose.yml) starts the whole stack on your machine: all 50 microservices, PostgreSQL and Redis.
+
+```bash
+docker compose up --build   # first run builds all 50 images (a few minutes)
+```
+
+Then open **http://localhost:8080** and sign in with the demo account `devopsshack` / `devopsshack`, or create your own.
+
+How it lines up with the cluster:
+
+- **Same service discovery.** The Compose service names are the names from [`services.json`](services.json), so every service calls its peers at `http://{service}:8080` over the default Compose network — exactly the DNS name Kubernetes gives them. `PORTS_FILE` is deliberately unset.
+- **Only `frontend` is published** (`localhost:8080`); the other 49 services and the data layer stay internal, the same as the Helm chart. Uncomment the `ports` lines in `docker-compose.yml` to reach PostgreSQL or Redis from the host.
+- **Data behaves the same.** `auth`, `pnr` and `booking-history` get `DATABASE_URL`, and `pnr`/`booking-history` also get `REDIS_ADDR`. Redis keeps no disk on purpose: wipe it freely and the next read rebuilds the cache from PostgreSQL.
+
+Run the end-to-end smoke test against it:
+
+```bash
+scripts/smoke-test.sh http://localhost:8080
+```
+
+Day-to-day commands:
+
+```bash
+docker compose ps             # what is running
+docker compose logs -f booking   # follow one service
+docker compose up -d          # restart after a code change; add --build to rebuild images
+docker compose down           # stop everything (the PostgreSQL volume keeps your data)
+docker compose down -v        # stop and delete the database volume
+```
+
+To change the local PostgreSQL password or the token-signing key, set `POSTGRES_PASSWORD` and `AUTH_SECRET` in the shell before `docker compose up` — both must be URL-safe, because the password is embedded in `DATABASE_URL`.
 
 ---
 
@@ -376,6 +414,7 @@ Watch it in Grafana: the HPAs add pods, the pods go Pending, and EKS Auto Mode a
 services/<name>/        code + Dockerfile for each of the 50 services
 libs/                   shared runtimes: gokit · nodekit · pykit · javakit
 services.json           the list of all 50 services
+docker-compose.yml      run all 50 services + PostgreSQL + Redis locally with Docker Compose
 helm/railway-apps/         Helm chart (50 services + PostgreSQL + Redis) + values for EKS and Black Friday
 .github/workflows/      ci.yml and cd.yml
 cluster/                EKS Auto Mode cluster, GitHub OIDC for AWS (PowerShell + bash), Black Friday NodePool, Prometheus + Grafana values

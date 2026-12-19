@@ -1,0 +1,456 @@
+# Railway-Apps · 50 Microservices Project by DevOps Shack
+# Copyright (c) 2026 DevOps Shack (Aditya Jaiswal) · https://devopsshack.com · https://www.youtube.com/@devopsshack
+# SPDX-License-Identifier: Apache-2.0 · Keep this notice and the NOTICE file in any copy or derivative work.
+#
+# Runs the whole Railway-Apps stack — all 50 microservices, PostgreSQL and Redis —
+# locally with Docker Compose (no AWS account, no Kubernetes):
+#
+#   docker compose up --build      # first run builds all 50 images
+#   open http://localhost:8080     # only `frontend` is published
+#   scripts/smoke-test.sh http://localhost:8080
+#
+# Service discovery mirrors Kubernetes: PORTS_FILE is deliberately unset, so every
+# service resolves its peers at http://{service}:8080 over the default Compose
+# network (service names == service names from services.json). Only `frontend`
+# is exposed to the host; the other 49 stay internal, exactly like the Helm chart.
+#
+# Override the local defaults, e.g.:  POSTGRES_PASSWORD=... AUTH_SECRET=... docker compose up
+# (both must be URL-safe if you change them — the password goes into DATABASE_URL).
+
+name: railway-apps
+
+# Shared by every service: the same environment contract the Helm chart sets.
+x-env: &env
+  PORT: "8080"
+  APP_ENV: local
+  CLUSTER_NAME: docker-compose
+  SERVICE_VERSION: local
+
+x-app: &app
+  restart: unless-stopped
+
+services:
+  # ── data layer (internal only; uncomment the ports to reach them from the host) ──
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: railway-apps
+      POSTGRES_USER: railway-apps
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-railway-apps-local-password}
+      PGDATA: /var/lib/postgresql/data/pgdata   # subdirectory, like the chart: keeps lost+found out of PGDATA
+    # ports: ["5432:5432"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U railway-apps -d railway-apps"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # ports: ["6379:6379"]
+    # No volume on purpose: like in Kubernetes, Redis is a pure cache —
+    # wiping it only costs a rebuild from PostgreSQL.
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ── the 50 microservices (one Dockerfile per service, built from the repo root) ──
+
+  # ── Users & Auth ──
+  auth:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/auth/Dockerfile
+    image: railway-apps-auth:local
+    environment:
+      <<: *env
+      DATABASE_URL: postgres://railway-apps:${POSTGRES_PASSWORD:-railway-apps-local-password}@postgres:5432/railway-apps
+      AUTH_SECRET: ${AUTH_SECRET:-railway-apps-demo-secret}
+    depends_on:
+      postgres:
+        condition: service_healthy
+  user-profile:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/user-profile/Dockerfile
+    image: railway-apps-user-profile:local
+    environment: *env
+  passengers:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/passengers/Dockerfile
+    image: railway-apps-passengers:local
+    environment: *env
+  kyc:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/kyc/Dockerfile
+    image: railway-apps-kyc:local
+    environment: *env
+  notifications:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/notifications/Dockerfile
+    image: railway-apps-notifications:local
+    environment: *env
+  preferences:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/preferences/Dockerfile
+    image: railway-apps-preferences:local
+    environment: *env
+
+  # ── Trains & Search ──
+  stations:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/stations/Dockerfile
+    image: railway-apps-stations:local
+    environment: *env
+  trains:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/trains/Dockerfile
+    image: railway-apps-trains:local
+    environment: *env
+  routes:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/routes/Dockerfile
+    image: railway-apps-routes:local
+    environment: *env
+  schedules:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/schedules/Dockerfile
+    image: railway-apps-schedules:local
+    environment: *env
+  search:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/search/Dockerfile
+    image: railway-apps-search:local
+    environment: *env
+  seat-map:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/seat-map/Dockerfile
+    image: railway-apps-seat-map:local
+    environment: *env
+  fares:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/fares/Dockerfile
+    image: railway-apps-fares:local
+    environment: *env
+  quota:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/quota/Dockerfile
+    image: railway-apps-quota:local
+    environment: *env
+
+  # ── Booking ──
+  booking:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/booking/Dockerfile
+    image: railway-apps-booking:local
+    environment: *env
+  pnr:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/pnr/Dockerfile
+    image: railway-apps-pnr:local
+    environment:
+      <<: *env
+      DATABASE_URL: postgres://railway-apps:${POSTGRES_PASSWORD:-railway-apps-local-password}@postgres:5432/railway-apps
+      REDIS_ADDR: redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  seat-allocation:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/seat-allocation/Dockerfile
+    image: railway-apps-seat-allocation:local
+    environment: *env
+  waitlist:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/waitlist/Dockerfile
+    image: railway-apps-waitlist:local
+    environment: *env
+  rac:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/rac/Dockerfile
+    image: railway-apps-rac:local
+    environment: *env
+  tatkal:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/tatkal/Dockerfile
+    image: railway-apps-tatkal:local
+    environment: *env
+  cancellation:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/cancellation/Dockerfile
+    image: railway-apps-cancellation:local
+    environment: *env
+  refunds:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/refunds/Dockerfile
+    image: railway-apps-refunds:local
+    environment: *env
+  booking-history:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/booking-history/Dockerfile
+    image: railway-apps-booking-history:local
+    environment:
+      <<: *env
+      DATABASE_URL: postgres://railway-apps:${POSTGRES_PASSWORD:-railway-apps-local-password}@postgres:5432/railway-apps
+      REDIS_ADDR: redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  ticket-pdf:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/ticket-pdf/Dockerfile
+    image: railway-apps-ticket-pdf:local
+    environment: *env
+
+  # ── Payments ──
+  payment-gateway:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/payment-gateway/Dockerfile
+    image: railway-apps-payment-gateway:local
+    environment: *env
+  wallet:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/wallet/Dockerfile
+    image: railway-apps-wallet:local
+    environment: *env
+  upi:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/upi/Dockerfile
+    image: railway-apps-upi:local
+    environment: *env
+  invoices:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/invoices/Dockerfile
+    image: railway-apps-invoices:local
+    environment: *env
+  offers:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/offers/Dockerfile
+    image: railway-apps-offers:local
+    environment: *env
+  settlements:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/settlements/Dockerfile
+    image: railway-apps-settlements:local
+    environment: *env
+
+  # ── Travel Extras ──
+  live-status:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/live-status/Dockerfile
+    image: railway-apps-live-status:local
+    environment: *env
+  platform-info:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/platform-info/Dockerfile
+    image: railway-apps-platform-info:local
+    environment: *env
+  food-ordering:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/food-ordering/Dockerfile
+    image: railway-apps-food-ordering:local
+    environment: *env
+  retiring-rooms:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/retiring-rooms/Dockerfile
+    image: railway-apps-retiring-rooms:local
+    environment: *env
+  tourism:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/tourism/Dockerfile
+    image: railway-apps-tourism:local
+    environment: *env
+  cab-booking:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/cab-booking/Dockerfile
+    image: railway-apps-cab-booking:local
+    environment: *env
+  insurance:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/insurance/Dockerfile
+    image: railway-apps-insurance:local
+    environment: *env
+  chart-preparation:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/chart-preparation/Dockerfile
+    image: railway-apps-chart-preparation:local
+    environment: *env
+
+  # ── Platform ──
+  api-gateway:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
+    image: railway-apps-api-gateway:local
+    environment: *env
+  config:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/config/Dockerfile
+    image: railway-apps-config:local
+    environment: *env
+  rate-limiter:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/rate-limiter/Dockerfile
+    image: railway-apps-rate-limiter:local
+    environment: *env
+  audit-log:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/audit-log/Dockerfile
+    image: railway-apps-audit-log:local
+    environment: *env
+  analytics:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/analytics/Dockerfile
+    image: railway-apps-analytics:local
+    environment: *env
+  search-indexer:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/search-indexer/Dockerfile
+    image: railway-apps-search-indexer:local
+    environment: *env
+  email:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/email/Dockerfile
+    image: railway-apps-email:local
+    environment: *env
+  sms:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/sms/Dockerfile
+    image: railway-apps-sms:local
+    environment: *env
+  scheduler:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/scheduler/Dockerfile
+    image: railway-apps-scheduler:local
+    environment: *env
+  feedback:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/feedback/Dockerfile
+    image: railway-apps-feedback:local
+    environment: *env
+  admin:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/admin/Dockerfile
+    image: railway-apps-admin:local
+    environment: *env
+  frontend:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/frontend/Dockerfile
+    image: railway-apps-frontend:local
+    environment: *env
+    ports:
+      - "8080:8080"   # the only published service — the web UI
+    depends_on:
+      - api-gateway
+
+volumes:
+  postgres-data:

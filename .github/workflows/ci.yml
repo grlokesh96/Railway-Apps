@@ -81,9 +81,10 @@ jobs:
           for f in services/*/index.js libs/nodekit/railway-apps-kit/index.js services/frontend/public/app.js; do node --check "$f"; done
           python3 -m py_compile libs/pykit/railkit.py services/*/app.py
       - name: Start all 50 services
-        run: scripts/ci/start-services.sh
+        # `bash` rather than a direct call, so a lost executable bit can never exit 126 again.
+        run: bash scripts/ci/start-services.sh
       - name: End-to-end smoke test
-        run: scripts/smoke-test.sh http://localhost:9050
+        run: bash scripts/smoke-test.sh http://localhost:9050
       - name: Upload service logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -168,9 +169,12 @@ jobs:
           exit-code: "0"   # report only; set to "1" to fail the build on findings
 
   retag:
-    needs: [plan, build]
+    # Retag only behind a fully green pipeline: `always()` used to let this job run when build was
+    # skipped because test/helm had failed, which turned a red pipeline into a second red job.
+    needs: [plan, test, helm, build]
     if: >-
       always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      needs.test.result == 'success' && needs.helm.result == 'success' &&
       needs.plan.outputs.unchanged != '[]' && (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
@@ -188,5 +192,11 @@ jobs:
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           for svc in $(echo "$UNCHANGED" | jq -r '.[]'); do
             img="${REGISTRY}/${owner}/railway-apps-${svc}"
+            # Skip images that have never been pushed yet (fresh repo, or a service first built
+            # after this commit) — only retag what actually exists in GHCR.
+            if ! docker buildx imagetools inspect "${img}:latest" >/dev/null 2>&1; then
+              echo "skip ${img}:latest — not pushed yet"
+              continue
+            fi
             docker buildx imagetools create -t "${img}:${TAG}" "${img}:latest"
           done

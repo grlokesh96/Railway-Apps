@@ -21,7 +21,12 @@ echo "▶ building Go and Java services..."
 while read -r name lang port; do
   case "$lang" in
     go)   (cd "$ROOT/services/$name" && CGO_ENABLED=0 go build -o "$RUN/bin/$name" .) ;;
-    java) javac -d "$RUN/java/$name" "$ROOT/libs/javakit/Kit.java" "$ROOT/services/$name/Main.java" 2>&1 | grep -v "Picked up" || true ;;
+    # mkdir first: the per-service class directory must exist for javac -d, and a compile error
+    # must fail the job (the old `|| true` swallowed javac failures and left Java services down).
+    java) mkdir -p "$RUN/java/$name"
+          out=$(javac -d "$RUN/java/$name" "$ROOT/libs/javakit/Kit.java" "$ROOT/services/$name/Main.java" 2>&1) \
+            || { echo "$out"; echo "❌ javac failed for $name"; exit 1; }
+          echo "$out" | grep -v "Picked up" || true ;;
   esac
 done < <(jq_lines)
 
@@ -45,4 +50,9 @@ for i in $(seq 1 60); do
   [ "$up" -eq 50 ] && break
   sleep 1
 done
-echo "✅ $up/50 services healthy on the CI runner (logs in .run/logs)"
+if [ "$up" -eq 50 ]; then
+  echo "✅ $up/50 services healthy on the CI runner (logs in .run/logs)"
+else
+  echo "❌ only $up/50 services healthy on the CI runner (logs in .run/logs)"
+  exit 1
+fi

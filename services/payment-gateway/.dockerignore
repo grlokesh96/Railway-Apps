@@ -1,0 +1,62 @@
+# Railway-Apps · 50 Microservices Project by DevOps Shack
+# SPDX-License-Identifier: Apache-2.0
+#
+# .dockerignore for the `payment-gateway` microservice (go).
+# Build: docker build -f services/payment-gateway/Dockerfile -t railway-apps-payment-gateway .
+# Dockerfile COPY sources (parsed from services/payment-gateway/Dockerfile; all kept):
+#   COPY libs/gokit
+#   COPY services/payment-gateway
+#   COPY NOTICE
+# NOTE: all builds in this repo use the repo root as the Docker build context,
+# so Docker reads a root-level .dockerignore. This per-service file documents
+# the exclusions for `payment-gateway` and applies when the service directory is used
+# as (or alongside) the build context. Patterns are valid from either location.
+# Required build inputs are NEVER excluded: main.go, go.mod, go.sum (if present), Dockerfile.
+
+# --- Version control (never send VCS metadata to the build daemon) ---
+.git
+.git/**
+
+# --- IDE / editor state ---
+.vscode
+.idea
+*.code-workspace
+*.swp
+*~
+
+# --- Local environment / credentials (never bake secrets into images) ---
+.env
+.env.*
+!.env.example
+
+# --- Logs / temp files ---
+*.log
+logs
+*.tmp
+.tmp
+
+# --- OS-generated files ---
+.DS_Store
+Thumbs.db
+
+# --- Test coverage reports ---
+coverage
+*.cover
+lcov.info
+.nyc_output
+
+# --- Local run artifacts (see .gitignore) ---
+.run
+
+# --- Documentation (not needed at runtime) ---
+*.md
+
+# --- Go build artifacts / local binaries ---
+# (multi-stage build compiles main.go + libs/gokit with `go build`;
+#  no prebuilt binaries are needed in the context)
+*.exe
+*.test
+*.out
+*.bin
+bin
+dist

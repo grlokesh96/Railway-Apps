@@ -1,0 +1,59 @@
+# Railway-Apps · 50 Microservices Project by DevOps Shack
+# SPDX-License-Identifier: Apache-2.0
+#
+# .dockerignore for the `schedules` microservice (java).
+# Build: docker build -f services/schedules/Dockerfile -t railway-apps-schedules .
+# NOTE: all builds in this repo use the repo root as the Docker build context,
+# so Docker reads a root-level .dockerignore. This per-service file documents
+# the exclusions for `schedules` and applies when the service directory is used
+# as (or alongside) the build context. Patterns are valid from either location.
+# Required build inputs are NEVER excluded: Main.java, Dockerfile.
+
+# --- Version control (never send VCS metadata to the build daemon) ---
+.git
+.git/**
+
+# --- IDE / editor state ---
+.vscode
+.idea
+*.code-workspace
+*.swp
+*~
+
+# --- Local environment / credentials (never bake secrets into images) ---
+.env
+.env.*
+!.env.example
+
+# --- Logs / temp files ---
+*.log
+logs
+*.tmp
+.tmp
+
+# --- OS-generated files ---
+.DS_Store
+Thumbs.db
+
+# --- Test coverage reports ---
+coverage
+*.cover
+lcov.info
+.nyc_output
+
+# --- Local run artifacts (see .gitignore) ---
+.run
+
+# --- Documentation (not needed at runtime) ---
+*.md
+
+# --- Java build artifacts ---
+# (the Dockerfile compiles Main.java + Kit.java with javac; no prebuilt
+# classes or jars are needed in the context)
+*.class
+out
+target
+*.jar
+*.war
+.gradle
+.m2

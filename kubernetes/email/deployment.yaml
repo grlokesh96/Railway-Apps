@@ -1,0 +1,120 @@
+# Railway-Apps · 50 Microservices Project by DevOps Shack
+# Copyright (c) 2026 DevOps Shack (Aditya Jaiswal) · https://devopsshack.com
+# SPDX-License-Identifier: Apache-2.0 · Keep this notice and the NOTICE file in any copy or derivative work.
+#
+# Standalone Kubernetes Deployment for the `email` microservice (node).
+# This is an independent alternative to the Helm chart (helm/railway-apps):
+# do NOT apply it in the same namespace as a Helm release of the same service.
+# Target namespace: railway-apps (create it first; the manifest is namespace-agnostic).
+# Image: ghcr.io/grlokesh96/railway-apps-email:latest (same GHCR naming as CI/Helm;
+# CI also publishes immutable sha-<7> tags — pin one for reproducible deploys).
+# Prerequisites: see the pull request description (Secrets, PostgreSQL, Redis, ghcr-pull).
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: email
+  labels:
+    app.kubernetes.io/name: email
+    app.kubernetes.io/part-of: railway-apps
+    app.kubernetes.io/version: "latest"
+    app.kubernetes.io/managed-by: kubernetes
+    railway-apps.devopsshack.com/language: node
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: email
+      app.kubernetes.io/part-of: railway-apps
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: email
+        app.kubernetes.io/part-of: railway-apps
+        app.kubernetes.io/version: "latest"
+        app.kubernetes.io/managed-by: kubernetes
+        railway-apps.devopsshack.com/language: node
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: email
+              app.kubernetes.io/part-of: railway-apps
+      containers:
+        - name: email
+          image: ghcr.io/grlokesh96/railway-apps-email:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "8080"
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: SERVICE_VERSION
+              value: "latest"
+            - name: WORK_FACTOR
+              value: "0"
+            - name: APP_ENV
+              value: "production"
+            - name: CLUSTER_NAME
+              value: "kubernetes"
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 192Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

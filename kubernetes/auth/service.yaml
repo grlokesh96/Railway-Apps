@@ -1,0 +1,34 @@
+# Railway-Apps · 50 Microservices Project by DevOps Shack
+# Copyright (c) 2026 DevOps Shack (Aditya Jaiswal) · https://devopsshack.com
+# SPDX-License-Identifier: Apache-2.0 · Keep this notice and the NOTICE file in any copy or derivative work.
+#
+# Standalone Kubernetes Service for the `auth` microservice (go).
+# This is an independent alternative to the Helm chart (helm/railway-apps):
+# do NOT apply it in the same namespace as a Helm release of the same service.
+# ClusterIP only — internal microservices are never exposed via NodePort/LoadBalancer.
+# Target namespace: railway-apps (create it first; the manifest is namespace-agnostic).
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth
+  labels:
+    app.kubernetes.io/name: auth
+    app.kubernetes.io/part-of: railway-apps
+    app.kubernetes.io/version: "latest"
+    app.kubernetes.io/managed-by: kubernetes
+    railway-apps.devopsshack.com/language: go
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8080"
+    prometheus.io/path: /metrics
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+  selector:
+    app.kubernetes.io/name: auth
+    app.kubernetes.io/part-of: railway-apps
